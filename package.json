@@ -1,0 +1,18 @@
+{
+  "name": "ascii-bloom-bot",
+  "version": "1.0.0",
+  "description": "Telegram бот с мини-аппом: живой ASCII-арт распускающегося цвета",
+  "main": "src/server.js",
+  "type": "commonjs",
+  "scripts": {
+    "start": "node src/server.js",
+    "dev": "node --watch src/server.js"
+  },
+  "dependencies": {
+    "express": "^4.19.2",
+    "dotenv": "^16.4.5"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}
