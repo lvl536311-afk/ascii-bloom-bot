@@ -3,11 +3,15 @@ name: Run Telegram bot
 on:
   schedule:
     - cron: '0 */6 * * *'
+  push:
+    paths:
+      - 'src/**'
+      - '.github/workflows/bot.yml'
   workflow_dispatch:
 
 concurrency:
   group: bot
-  cancel-in-progress: false
+  cancel-in-progress: true
 
 jobs:
   bot:
