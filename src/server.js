@@ -9,6 +9,7 @@ require('dotenv').config();
 const PORT = process.env.PORT || 3000;
 const BOT_TOKEN = process.env.BOT_TOKEN;
 const PUBLIC_URL = process.env.PUBLIC_URL || '';
+const WEBAPP_URL = process.env.WEBAPP_URL || PUBLIC_URL || `http://localhost:${PORT}`;
 
 if (!BOT_TOKEN) {
   console.warn('⚠️  BOT_TOKEN не задан — бот не запустится. Заполни .env');
@@ -52,13 +53,12 @@ async function handleUpdate(update) {
 
   const chatId = message.chat.id;
   const text = message.text.trim();
-  const webAppUrl = PUBLIC_URL || `http://localhost:${PORT}`;
 
   if (text === '/start') {
     await bot.sendWebAppButton(
       chatId,
       '<b>🎨 Живой ASCII-арт</b>\nНажми кнопку ниже — запустится мини-апп с распускающимся цветом.',
-      webAppUrl,
+      WEBAPP_URL,
       '🎨 Открыть ASCII арт'
     );
   } else if (text === '/help') {
@@ -103,7 +103,7 @@ const server = app.listen(PORT, async () => {
     }
   }
   if (bot && !PUBLIC_URL) {
-    console.log('🔁 PUBLIC_URL не задан — запущен長 опрос (polling)');
+    console.log('🔁 PUBLIC_URL не задан — запущен длинный опрос (polling)');
     poll();
   }
 });
