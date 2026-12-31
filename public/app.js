@@ -61,6 +61,14 @@
     t = clamp(t, 0, 1);
     return t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
   }
+  function easeOutCubic(t) {
+    t = clamp(t, 0, 1);
+    return 1 - Math.pow(1 - t, 3);
+  }
+  function smoothstep(a, b, x) {
+    const t = clamp((x - a) / (b - a), 0, 1);
+    return t * t * (3 - 2 * t);
+  }
   function hash2(a, b) {
     let h = Math.imul(a | 0, 0x27d4eb2d) ^ Math.imul(b | 0, 0x165667b1);
     h = Math.imul(h ^ (h >>> 15), 0x85ebca6b);
@@ -435,6 +443,77 @@
       return cells;
     }
 
+    /* ---------- переход «подарок → цветок» ---------- */
+    if (opts.phase === 'transition') {
+      const k = clamp(opts.k != null ? opts.k : 0, 0, 1);
+      const days = opts.days != null ? opts.days : daysTogether(new Date());
+      const lt = opts.loveT != null ? opts.loveT : 0;
+      const giftClock = opts.giftT != null ? opts.giftT : time;
+      const cx0 = (cols - 1) / 2;
+      const cy0 = Math.round(rows * 0.52);
+
+      /* роза распускается ускоренно и «проявляется» из искр */
+      const bloomK = easeOutCubic(clamp((k - 0.12) / 0.78, 0, 1));
+      const roseCells = computeFrame(cols, rows, AR, time, bloomK, scene, {
+        phase: 'rose', loveT: lt, days: days, noText: true
+      });
+      const emerge = smoothstep(0.05, 0.5, k);
+      if (emerge > 0) {
+        for (let r = 0; r < rows; r++) {
+          for (let c = 0; c < cols; c++) {
+            const cell = roseCells[r * cols + c];
+            if (!cell) continue;
+            if (emerge < 1 && hash2(c * 37 + 11, r * 53 + 7) > emerge) continue;
+            cells[r * cols + c] = cell;
+          }
+        }
+      }
+
+      /* подарок: сначала дрожит, потом разлетается искрами и тает */
+      const burst = easeOutCubic(clamp((k - 0.16) / 0.84, 0, 1));
+      const wob = k < 0.16 ? Math.sin(k * 95) * 0.9 : 0;
+      drawGift(function (c, r, ch, h, sat, l) {
+        const g = hash2(c * 19 + 3, r * 23 + 5);
+        const g2 = hash2(c * 7 + 41, r * 31 + 17);
+        const lifeT = 0.30 + 0.62 * g;
+        if (k >= lifeT) return;
+        const dx = c - cx0, dy = r - cy0;
+        const dist = Math.sqrt(dx * dx + dy * dy) + 0.001;
+        const x = c + wob * (0.4 + g2) + burst * ((dx / dist) * (2.5 + 13 * g) + (g2 - 0.5) * 4);
+        const y = r - wob * 0.4 + burst * ((dy / dist) * (1.5 + 4 * g) - 3.5 - 7 * g2);
+        const dying = clamp((k - (lifeT - 0.24)) / 0.24, 0, 1);
+        let outCh = ch, outH = h, outSat = sat, outL = l;
+        if (dying > 0) {
+          const spark = ['*', '+', '.', '~', "'"][Math.floor(g2 * 5) % 5];
+          if (g2 < 0.6 || dying > 0.5) outCh = spark;
+          outH = hueNorm(g < 0.5 ? 44 + 8 * Math.sin(time * 6 + c) : 338);
+          outSat = 96;
+          outL = l + (88 - l) * dying * 0.8;
+        }
+        put(Math.round(x), Math.round(y), outCh, outH, outSat, outL);
+      }, cols, rows, AR, giftClock);
+
+      /* частицы сцены */
+      if (scene) {
+        for (let i = 0; i < scene.motes.length; i++) {
+          const p = scene.motes[i];
+          const alpha = Math.sin(Math.PI * (p.age / p.max));
+          if (alpha < 0.12) continue;
+          put(Math.round(p.x), Math.round(p.y), p.ch, hueNorm(p.hue + 6 * Math.sin(time + p.ph)), 90, 26 + 52 * alpha);
+        }
+        for (let i = 0; i < scene.sparks.length; i++) {
+          const p = scene.sparks[i];
+          const alpha = 1 - p.age / p.max;
+          put(Math.round(p.x), Math.round(p.y), p.ch, hueNorm(p.hue), 95, 40 + 48 * alpha);
+        }
+      }
+
+      /* текст печатается сразу, как только подарок открыли */
+      drawTyping(put, cols, 1, LOVE_TYPING, lt, 338, 380);
+      drawCounter(put, cols, 2, time, days);
+      return cells;
+    }
+
     const s = easeInOut(clamp(bloom, 0, 1));
     const L = layout(cols, rows, AR);
     const cx = L.cx, cyH = L.cyH, uc = L.uc, Rh = L.Rh;
@@ -646,10 +725,12 @@
     }
 
     /* ---------- печатающийся текст «I love you» и счётчик дней ---------- */
-    const lt = opts.loveT != null ? opts.loveT : time;
-    drawTyping(put, cols, 1, LOVE_TYPING, lt, 338, 380);
-    const days = opts.days != null ? opts.days : daysTogether(new Date());
-    drawCounter(put, cols, 2, time, days);
+    if (!opts.noText) {
+      const lt = opts.loveT != null ? opts.loveT : time;
+      drawTyping(put, cols, 1, LOVE_TYPING, lt, 338, 380);
+      const days = opts.days != null ? opts.days : daysTogether(new Date());
+      drawCounter(put, cols, 2, time, days);
+    }
 
     return cells;
   }
@@ -678,6 +759,7 @@
     }
     const GIFT_HINT = 'Нажми, чтобы открыть сюрприз';
     const ROSE_HINT = 'Нажми — роза распустится снова';
+    const TRANS = 1.6; /* длительность перехода «подарок → цветок», сек */
     if (hint) {
       hint.style.whiteSpace = 'nowrap';
       hint.style.fontSize = '11px';
@@ -689,6 +771,7 @@
     let cols = 0, rows = 0, AR = AR_DEFAULT, cw = 9, ch = 16;
     let spans = [], cacheCh = [], cacheH = [], cacheS = [], cacheL = [];
     let cycleT = 0, clock = 0, giftT = 0, loveT = 0, opened = false;
+    let transT = -1, emitAcc = 0;
     let lastNow = 0, lastPaint = -1, started = false;
 
     function measure() {
@@ -770,13 +853,38 @@
       clock += dt;
       giftT += dt;
       if (opened) { cycleT += dt; loveT += dt; }
+      if (transT >= 0) {
+        transT += dt;
+        loveT += dt;
+        emitAcc += dt;
+        while (emitAcc >= 0.1) {
+          emitAcc -= 0.1;
+          const gx = (cols - 1) / 2 + (Math.random() - 0.5) * cols * 0.36;
+          const gy = Math.round(rows * 0.52) + (Math.random() - 0.5) * rows * 0.16;
+          spawnBurst(scene, gx, gy, 9);
+        }
+        if (transT >= TRANS) {
+          transT = -1;
+          opened = true;
+          cycleT = OPEN; /* роза уже полностью раскрыта — продолжаем цикл с удержания */
+        }
+      }
       updateScene(scene, dt, cols, rows, AR, clock);
       if (lastPaint < 0 || now - lastPaint >= 42) {
         lastPaint = now;
-        const opts = opened
-          ? { phase: 'rose', loveT: loveT, days: daysTogether(new Date()) }
-          : { phase: 'gift', giftT: giftT };
-        paint(computeFrame(cols, rows, AR, clock, opened ? bloomAt(cycleT) : 0, scene, opts));
+        const days = daysTogether(new Date());
+        let opts, bloom;
+        if (transT >= 0) {
+          opts = { phase: 'transition', k: clamp(transT / TRANS, 0, 1), giftT: giftT, loveT: loveT, days: days };
+          bloom = 0;
+        } else if (opened) {
+          opts = { phase: 'rose', loveT: loveT, days: days };
+          bloom = bloomAt(cycleT);
+        } else {
+          opts = { phase: 'gift', giftT: giftT };
+          bloom = 0;
+        }
+        paint(computeFrame(cols, rows, AR, clock, bloom, scene, opts));
       }
       root.requestAnimationFrame(frame);
     }
@@ -794,15 +902,16 @@
     root.addEventListener('pointerdown', function (e) {
       if (e.target && e.target.closest && e.target.closest('a,button')) return;
 
-      /* Первый тап: подарок «раскрывается» — запускаем розу и печать «I love you» */
-      if (!opened) {
-        opened = true;
+      /* Первый тап: запускаем анимацию перехода «подарок → цветок» */
+      if (!opened && transT < 0) {
+        transT = 0;
+        emitAcc = 0;
         cycleT = 0;
         loveT = 0;
         const gx = (cols - 1) / 2;
         const gy = Math.round(rows * 0.52);
-        spawnBurst(scene, gx, gy, 84);
-        spawnBurst(scene, gx, gy - 3, 48);
+        spawnBurst(scene, gx, gy, 70);
+        spawnBurst(scene, gx, gy - 4, 40);
         if (hint) {
           hint.textContent = ROSE_HINT;
           hint.style.animation = 'none';
@@ -815,6 +924,7 @@
         }
         return;
       }
+      if (transT >= 0) return; /* во время перехода тапы игнорируем */
 
       const pos = clientToCell(e);
       spawnBurst(scene, clamp(pos.c, 1, cols - 2), clamp(pos.r, 1, rows - 2), 28);
