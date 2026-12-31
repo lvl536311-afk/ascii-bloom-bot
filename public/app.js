@@ -14,24 +14,47 @@
     { n: 7, r0: 0.085, amp: 0.98, off: 1.10, p: 1.16, hue: 347 }
   ];
 
-  /* Верхняя строка: печатающееся «I love you» */
+  /* Верхние строки: печатающийся текст и счётчик дней */
   const TEXT_TOP = 3;
-  const LOVE = (function () {
-    const text = 'I love you';
-    const gaps = [0.25, 0.16, 0.12, 0.19, 0.13, 0.45, 0.14, 0.12, 0.21, 0.14, 0.26];
+
+  function makeTyping(text) {
     const times = [];
     let acc = 0;
     for (let i = 0; i < text.length; i++) {
-      acc += gaps[i] || 0.15;
+      const ch = text[i];
+      let gap = 0.13 + 0.10 * hash2(i * 17 + 3, text.length * 7 + 1);
+      if (i === 0) gap = 0.32;
+      if (ch === ' ') gap += 0.16;
+      if (i === text.length - 1) gap += 0.12;
+      acc += gap;
       times.push(acc);
     }
     const typeEnd = acc;
-    const holdEnd = typeEnd + 6.2;
+    const holdEnd = typeEnd + 6.0;
     const delStep = 0.055;
     const delEnd = holdEnd + text.length * delStep;
-    const period = delEnd + 1.5;
+    const period = delEnd + 1.4;
     return { text: text, times: times, typeEnd: typeEnd, holdEnd: holdEnd, delStep: delStep, delEnd: delEnd, period: period };
-  })();
+  }
+
+  const NAME_TYPING = makeTyping('Любимой Лере');
+  const LOVE_TYPING = makeTyping('I love you');
+
+  /* Дата начала отношений: 18 сентября 2026 */
+  const LOVE_START = new Date(2026, 8, 18);
+  function daysTogether(now) {
+    const a = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+    const b = new Date(LOVE_START.getFullYear(), LOVE_START.getMonth(), LOVE_START.getDate());
+    const diff = Math.round((a - b) / 86400000);
+    return Math.max(1, diff + 1);
+  }
+  function daysWord(n) {
+    const m100 = n % 100, m10 = n % 10;
+    if (m100 >= 11 && m100 <= 14) return 'дней';
+    if (m10 === 1) return 'день';
+    if (m10 >= 2 && m10 <= 4) return 'дня';
+    return 'дней';
+  }
 
   function clamp(v, a, b) { return v < a ? a : v > b ? b : v; }
   function easeInOut(t) {
@@ -190,12 +213,226 @@
     }
   }
 
+  /* ================= Печатающийся текст ================= */
+  function drawTyping(put, cols, row, typing, t, hueA, hueB) {
+    const text = typing.text;
+    const lt = ((t % typing.period) + typing.period) % typing.period;
+    let shown = 0;
+    let lastTypedAt = -1;
+    if (lt < typing.typeEnd) {
+      while (shown < text.length && typing.times[shown] <= lt) {
+        lastTypedAt = typing.times[shown];
+        shown++;
+      }
+    } else if (lt < typing.holdEnd) {
+      shown = text.length;
+      lastTypedAt = typing.times[text.length - 1];
+    } else if (lt < typing.delEnd) {
+      shown = text.length - Math.floor((lt - typing.holdEnd) / typing.delStep);
+      if (shown < 0) shown = 0;
+    } else {
+      shown = 0;
+    }
+    const startCol = Math.floor((cols - text.length) / 2);
+    for (let i = 0; i < shown; i++) {
+      const ch = text[i];
+      if (ch === ' ') continue;
+      const k = text.length > 1 ? i / (text.length - 1) : 0;
+      const hue = hueNorm(hueA + k * (hueB - hueA));
+      let light = 66 + 7 * Math.sin(t * 2.4 + i * 0.7);
+      if (i === shown - 1 && lastTypedAt >= 0 && lt < typing.typeEnd) {
+        const since = lt - lastTypedAt;
+        if (since >= 0 && since < 0.3) light = 94 - since * 70;
+      }
+      put(startCol + i, row, ch, hue, 96, light);
+    }
+    const typingPhase = lt < typing.holdEnd;
+    const blinkOn = ((t * 1.8) % 1) < 0.58;
+    if (typingPhase || blinkOn) {
+      let curLight = 82;
+      if (!typingPhase) curLight = blinkOn ? 78 : 28;
+      put(startCol + shown, row, '_', 345, 95, curLight);
+    }
+  }
+
+  /* «вместе уже N дней» */
+  function drawCounter(put, cols, row, time, days) {
+    const text = 'вместе уже ' + days + ' ' + daysWord(days);
+    const startCol = Math.floor((cols - text.length) / 2);
+    const n = text.length;
+    for (let i = 0; i < n; i++) {
+      const ch = text[i];
+      if (ch === ' ') continue;
+      const k = n > 1 ? i / (n - 1) : 0;
+      const hue = hueNorm(345 + k * 46);
+      const light = 56 + 8 * Math.sin(time * 1.9 + i * 0.55) + 5 * Math.sin(time * 0.7 + i * 0.13);
+      put(startCol + i, row, ch, hue, 90, light);
+    }
+  }
+
+  /* ================= Подарок (стартовый экран) ================= */
+  function drawGift(put, cols, rows, AR, time) {
+    const cx = (cols - 1) / 2;
+    const bw = Math.min(cols * 0.56, rows * 0.56 * AR);
+    const cyR = Math.round(rows * 0.52);
+    const cyU = cyR * AR;
+    const bodyH = bw * 0.60;
+    const lidH = bw * 0.17;
+    const bowH = bw * 0.30;
+    const totalH = bowH + lidH + bodyH;
+    const uTop = cyU - totalH / 2;
+    const uLid = uTop + bowH;
+    const halfB = bw / 2;
+    const pedal = Math.max(1.5, bw * 0.055);
+    const halfLid = halfB + pedal;
+
+    const colL = Math.round(cx - halfB), colR = Math.round(cx + halfB);
+    const colLidL = Math.round(cx - halfLid), colLidR = Math.round(cx + halfLid);
+    const rowLidT = Math.round(uLid / AR);
+    const hLid = Math.max(2, Math.round(lidH / AR));
+    const rowBodyT = rowLidT + hLid;
+    const hBody = Math.max(4, Math.round(bodyH / AR));
+    const rowBodyB = rowBodyT + hBody - 1;
+
+    const cxCol = Math.round(cx);
+    const isRib = function (c) { return Math.abs(c - cxCol) <= 1; };
+
+    /* коробка */
+    for (let r = rowBodyT; r <= rowBodyB; r++) {
+      for (let c = colL; c <= colR; c++) {
+        const dxn = clamp((c - cx) / (halfB + 0.001), -1, 1);
+        const lit = clamp(0.5 - 0.42 * dxn, 0, 1);
+        const rib = isRib(c);
+        const side = c === colL || c === colR;
+        let ch, h, sat, l;
+        if (r === rowBodyB) {
+          ch = side ? "'" : (rib ? '#' : '-');
+          h = rib ? 44 : 346; sat = 92; l = 56 + 12 * lit;
+        } else if (side) {
+          ch = '|'; h = rib ? 44 : 346; sat = 90; l = 56 + 12 * lit;
+        } else if (rib) {
+          ch = '#';
+          h = hueNorm(43 + 8 * Math.sin(time * 1.4 + r * 0.5));
+          sat = 96;
+          l = 50 + 14 * lit + 7 * Math.sin(time * 2.2 + r * 0.6);
+        } else {
+          ch = '#';
+          h = hueNorm(344 + 6 * Math.sin(time * 0.9 + r * 0.25));
+          sat = 86;
+          l = 24 + 18 * lit + 3 * Math.sin(time * 1.6 + c * 0.5 + r * 0.4);
+        }
+        put(c, r, ch, h, sat, l);
+      }
+    }
+
+    /* крышка */
+    for (let r = rowLidT; r < rowLidT + hLid; r++) {
+      for (let c = colLidL; c <= colLidR; c++) {
+        const dxn = clamp((c - cx) / (halfLid + 0.001), -1, 1);
+        const lit = clamp(0.5 - 0.42 * dxn, 0, 1);
+        const rib = isRib(c);
+        const top = r === rowLidT, bot = r === rowLidT + hLid - 1;
+        const side = c === colLidL || c === colLidR;
+        let ch, h, l, sat;
+        if (top) ch = side ? '.' : '=';
+        else if (bot) ch = side ? "'" : '=';
+        else ch = side ? '|' : '=';
+        if (rib && !side) {
+          h = hueNorm(43 + 8 * Math.sin(time * 1.4 + r * 0.5));
+          l = 58 + 14 * lit; sat = 96;
+        } else if (side || top || bot) {
+          h = rib ? 44 : 348; l = 58 + 14 * lit; sat = 92;
+        } else {
+          h = 342; l = 40 + 16 * lit; sat = 88;
+        }
+        put(c, r, ch, h, sat, l);
+      }
+    }
+
+    /* бант */
+    const knotU = rowLidT * AR - 0.2;
+    const loopRx = bw * 0.17;
+    const loopRy = Math.max(AR * 1.25, bw * 0.115);
+    const loopOff = loopRx * 0.98 + 0.9;
+    const loopU = knotU - loopRy * 0.85;
+    const bcMin = Math.max(0, Math.floor(cx - loopOff - loopRx - 2));
+    const bcMax = Math.min(cols - 1, Math.ceil(cx + loopOff + loopRx + 2));
+    const brMin = Math.max(0, Math.floor((loopU - loopRy) / AR) - 1);
+    const brMax = Math.min(rowLidT, Math.ceil((knotU + 1.5) / AR) + 1);
+    for (let r = brMin; r <= brMax; r++) {
+      const u = r * AR;
+      for (let c = bcMin; c <= bcMax; c++) {
+        const dx = c - cx;
+        let done = false;
+        for (let side = -1; side <= 1 && !done; side += 2) {
+          const lx = dx - side * loopOff;
+          const ly = u - loopU;
+          const q = Math.sqrt((lx / loopRx) * (lx / loopRx) + (ly / loopRy) * (ly / loopRy));
+          const dist = Math.abs(q - 1) * loopRx;
+          if (dist < 0.62) {
+            const tx = -ly / (loopRy * loopRy);
+            const ty = lx / (loopRx * loopRx);
+            const ax = Math.abs(tx), ay = Math.abs(ty);
+            let ch;
+            if (ax > ay * 1.35) ch = '~';
+            else if (ay > ax * 1.35) ch = lx < 0 ? '(' : ')';
+            else ch = (tx * ty > 0) ? '\\' : '/';
+            const lit = clamp(0.5 - 0.35 * (dx / (loopOff + loopRx)) - 0.35 * ((u - loopU) / loopRy), 0, 1);
+            put(c, r, ch, hueNorm(44 + 8 * Math.sin(time * 1.6 + side)), 96, 54 + 24 * lit);
+            done = true;
+          }
+        }
+        if (done) continue;
+        const kdx = Math.abs(dx), kdy = Math.abs(u - (knotU - 0.4));
+        if (kdx <= 1.6 && kdy <= loopRy * 0.42) {
+          put(c, r, '#', hueNorm(45 + 6 * Math.sin(time * 1.5 + r)), 96, 66 - 8 * (kdx > 0.9 ? 1 : 0) + 6 * Math.sin(time * 2.1 + c));
+        }
+      }
+    }
+
+    /* блёстки вокруг подарка */
+    const spN = 14;
+    for (let i = 0; i < spN; i++) {
+      const a = (i / spN) * TAU + 0.35 + i * 0.7;
+      const radX = halfLid + bw * 0.18 + (i % 3) * bw * 0.09;
+      const radU = totalH * 0.5 + bw * 0.22 + (i % 2) * bw * 0.12;
+      const sx = cx + Math.cos(a) * radX;
+      const sy = (cyU + Math.sin(a) * radU) / AR;
+      const alpha = clamp(Math.sin(time * 1.7 + i * 1.9) * 0.5 + 0.55, 0, 1);
+      if (alpha < 0.2) continue;
+      const ch = ['*', '+', '.', '~', '*'][i % 5];
+      const hue = i % 3 === 0 ? 335 + 10 * Math.sin(time + i) : 44 + 8 * Math.sin(time * 1.3 + i);
+      put(Math.round(sx), Math.round(sy), ch, hueNorm(hue), 95, 28 + 54 * alpha);
+    }
+  }
+
   /* ================= Кадр ================= */
-  function computeFrame(cols, rows, AR, time, bloom, scene) {
+  function computeFrame(cols, rows, AR, time, bloom, scene, opts) {
+    opts = opts || {};
     const cells = new Array(cols * rows).fill(null);
     function put(c, r, ch, h, sat, l) {
       if (c < 0 || c >= cols || r < 0 || r >= rows) return;
       cells[r * cols + c] = { ch: ch, h: h, sat: sat, l: l };
+    }
+
+    /* ---------- стартовый экран: подарок ---------- */
+    if (opts.phase === 'gift') {
+      drawGift(put, cols, rows, AR, time);
+      if (scene) {
+        for (let i = 0; i < scene.motes.length; i++) {
+          const p = scene.motes[i];
+          const alpha = Math.sin(Math.PI * (p.age / p.max));
+          if (alpha < 0.12) continue;
+          put(Math.round(p.x), Math.round(p.y), p.ch, hueNorm(p.hue + 6 * Math.sin(time + p.ph)), 90, 26 + 52 * alpha);
+        }
+        for (let i = 0; i < scene.sparks.length; i++) {
+          const p = scene.sparks[i];
+          put(Math.round(p.x), Math.round(p.y), p.ch, hueNorm(p.hue), 95, 40 + 48 * (1 - p.age / p.max));
+        }
+      }
+      const gt = opts.giftT != null ? opts.giftT : time;
+      drawTyping(put, cols, 1, NAME_TYPING, gt, 342, 390);
+      return cells;
     }
 
     const s = easeInOut(clamp(bloom, 0, 1));
@@ -408,47 +645,11 @@
       }
     }
 
-    /* ---------- печатающийся текст «I love you» ---------- */
-    const text = LOVE.text;
-    const lt = ((time % LOVE.period) + LOVE.period) % LOVE.period;
-    let shown = 0;
-    let lastTypedAt = -1;
-    if (lt < LOVE.typeEnd) {
-      while (shown < text.length && LOVE.times[shown] <= lt) {
-        lastTypedAt = LOVE.times[shown];
-        shown++;
-      }
-    } else if (lt < LOVE.holdEnd) {
-      shown = text.length;
-      lastTypedAt = LOVE.times[text.length - 1];
-    } else if (lt < LOVE.delEnd) {
-      shown = text.length - Math.floor((lt - LOVE.holdEnd) / LOVE.delStep);
-      if (shown < 0) shown = 0;
-    } else {
-      shown = 0;
-    }
-    const startCol = Math.floor((cols - text.length) / 2);
-    const rowT = 1;
-    for (let i = 0; i < shown; i++) {
-      const ch = text[i];
-      if (ch === ' ') continue;
-      const k = text.length > 1 ? i / (text.length - 1) : 0;
-      const hue = hueNorm(338 + k * 42); /* розовый → золотистый */
-      let light = 64 + 7 * Math.sin(time * 2.4 + i * 0.7);
-      if (i === shown - 1 && lastTypedAt >= 0 && lt < LOVE.typeEnd) {
-        const since = lt - lastTypedAt;
-        if (since >= 0 && since < 0.3) light = 93 - since * 70;
-      }
-      put(startCol + i, rowT, ch, hue, 96, light);
-    }
-    /* курсор */
-    const typingPhase = lt < LOVE.holdEnd;
-    const blinkOn = ((time * 1.8) % 1) < 0.58;
-    if (typingPhase || blinkOn) {
-      let curLight = 82;
-      if (!typingPhase) curLight = blinkOn ? 78 : 28;
-      put(startCol + shown, rowT, '_', 345, 95, curLight);
-    }
+    /* ---------- печатающийся текст «I love you» и счётчик дней ---------- */
+    const lt = opts.loveT != null ? opts.loveT : time;
+    drawTyping(put, cols, 1, LOVE_TYPING, lt, 338, 380);
+    const days = opts.days != null ? opts.days : daysTogether(new Date());
+    drawCounter(put, cols, 2, time, days);
 
     return cells;
   }
@@ -475,16 +676,20 @@
         if (hint) hint.style.color = fg + '80';
       } catch (e) {}
     }
+    const GIFT_HINT = 'Нажми, чтобы открыть сюрприз';
+    const ROSE_HINT = 'Нажми — роза распустится снова';
     if (hint) {
       hint.style.whiteSpace = 'nowrap';
       hint.style.fontSize = '11px';
       hint.style.letterSpacing = '1.2px';
+      hint.textContent = GIFT_HINT;
     }
 
     const scene = createScene();
     let cols = 0, rows = 0, AR = AR_DEFAULT, cw = 9, ch = 16;
     let spans = [], cacheCh = [], cacheH = [], cacheS = [], cacheL = [];
-    let cycleT = 0, clock = 0, lastNow = 0, lastPaint = -1, started = false;
+    let cycleT = 0, clock = 0, giftT = 0, loveT = 0, opened = false;
+    let lastNow = 0, lastPaint = -1, started = false;
 
     function measure() {
       const rect = screen.getBoundingClientRect();
@@ -563,11 +768,15 @@
       if (!(dt > 0)) dt = 0.016;
       if (dt > 0.1) dt = 0.1;
       clock += dt;
-      cycleT += dt;
+      giftT += dt;
+      if (opened) { cycleT += dt; loveT += dt; }
       updateScene(scene, dt, cols, rows, AR, clock);
       if (lastPaint < 0 || now - lastPaint >= 42) {
         lastPaint = now;
-        paint(computeFrame(cols, rows, AR, clock, bloomAt(cycleT), scene));
+        const opts = opened
+          ? { phase: 'rose', loveT: loveT, days: daysTogether(new Date()) }
+          : { phase: 'gift', giftT: giftT };
+        paint(computeFrame(cols, rows, AR, clock, opened ? bloomAt(cycleT) : 0, scene, opts));
       }
       root.requestAnimationFrame(frame);
     }
@@ -584,9 +793,33 @@
 
     root.addEventListener('pointerdown', function (e) {
       if (e.target && e.target.closest && e.target.closest('a,button')) return;
+
+      /* Первый тап: подарок «раскрывается» — запускаем розу и печать «I love you» */
+      if (!opened) {
+        opened = true;
+        cycleT = 0;
+        loveT = 0;
+        const gx = (cols - 1) / 2;
+        const gy = Math.round(rows * 0.52);
+        spawnBurst(scene, gx, gy, 84);
+        spawnBurst(scene, gx, gy - 3, 48);
+        if (hint) {
+          hint.textContent = ROSE_HINT;
+          hint.style.animation = 'none';
+          hint.style.opacity = '0';
+          clearTimeout(hint._t);
+          hint._t = setTimeout(function () {
+            hint.style.animation = '';
+            hint.style.opacity = '';
+          }, 3200);
+        }
+        return;
+      }
+
       const pos = clientToCell(e);
       spawnBurst(scene, clamp(pos.c, 1, cols - 2), clamp(pos.r, 1, rows - 2), 28);
       cycleT = 0;
+      loveT = 0;
       if (hint) {
         hint.style.animation = 'none';
         hint.style.opacity = '0';
@@ -600,7 +833,7 @@
 
     root.addEventListener('resize', function () { measure(); });
     measure();
-    paint(computeFrame(cols, rows, AR, 0, 0, scene));
+    paint(computeFrame(cols, rows, AR, 0, 0, scene, { phase: 'gift', giftT: 0 }));
     root.requestAnimationFrame(frame);
   }
 
@@ -610,7 +843,12 @@
     updateScene: updateScene,
     spawnBurst: spawnBurst,
     bloomAt: bloomAt,
-    layout: layout
+    layout: layout,
+    daysTogether: daysTogether,
+    daysWord: daysWord,
+    makeTyping: makeTyping,
+    NAME_TYPING: NAME_TYPING,
+    LOVE_TYPING: LOVE_TYPING
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   if (typeof document !== 'undefined') {
