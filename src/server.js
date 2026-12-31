@@ -57,9 +57,9 @@ async function handleUpdate(update) {
   if (text === '/start') {
     await bot.sendWebAppButton(
       chatId,
-      '<b>🎨 Живой ASCII-арт</b>\nНажми кнопку ниже — запустится мини-апп с распускающимся цветом.',
+      '<b>Любимой Лере❤️</b>\nнажми ниже',
       WEBAPP_URL,
-      '🎨 Открыть ASCII арт'
+      'Открыть Сюрприз'
     );
   } else if (text === '/help') {
     await bot.sendMessage(
