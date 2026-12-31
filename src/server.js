@@ -11,6 +11,12 @@ const BOT_TOKEN = process.env.BOT_TOKEN;
 const PUBLIC_URL = process.env.PUBLIC_URL || '';
 const WEBAPP_URL = process.env.WEBAPP_URL || PUBLIC_URL || `http://localhost:${PORT}`;
 
+/* Ссылка с уникальной меткой времени: Telegram WebView не отдаёт старую версию из кэша */
+function freshWebAppUrl(url) {
+  const sep = url.includes('?') ? '&' : '?';
+  return `${url}${sep}v=${Date.now()}`;
+}
+
 if (!BOT_TOKEN) {
   console.warn('⚠️  BOT_TOKEN не задан — бот не запустится. Заполни .env');
 }
@@ -58,7 +64,7 @@ async function handleUpdate(update) {
     await bot.sendWebAppButton(
       chatId,
       '<b>Любимой Лере❤️</b>\nнажми ниже',
-      WEBAPP_URL,
+      freshWebAppUrl(WEBAPP_URL),
       'Открыть Сюрприз'
     );
   } else if (text === '/help') {
